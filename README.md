@@ -56,7 +56,7 @@ ROI indices are **1-based** and follow each atlas's natural region count:
 
 ### Visualize salient ROIs
 
-Given a file `salient_rois.txt` containing region indices:
+Given a file `example_rois.txt` containing region indices:
 
 ```
 3
@@ -68,7 +68,7 @@ Given a file `salient_rois.txt` containing region indices:
 ```bash
 brain-viewer rois \
     --atlas aal116 \
-    --input salient_rois.txt \
+    --input ./examples/example_rois.txt \
     --output salient_rois.png \
     --title "Salient ROIs" \
     --node-color crimson \
@@ -96,7 +96,7 @@ for `aal116`, N = 200 for `cc200`), whitespace- or comma-separated:
 ```bash
 brain-viewer edges \
     --atlas aal116 \
-    --input salient_edges.txt \
+    --input ./examples/example_edges_aal116.txt \
     --output salient_edges.png \
     --title "Salient functional connections"
 ```
@@ -107,6 +107,11 @@ matrix values:
 ```bash
 brain-viewer edges --atlas cc200 --input weighted_matrix.txt --output edges.png
 ```
+
+Only ROIs that participate in at least one salient (nonzero) edge are drawn
+as nodes — regions with no salient connections are omitted from the plot
+entirely (in both static and `--interactive` modes).
+
 
 ### Interactive HTML view
 
@@ -136,6 +141,8 @@ plots** — nilearn's `view_connectome` has no API for per-node text/hover
 labels, so `--show-labels` is ignored (with a warning) in that mode. Dense
 matrices with many active ROIs can produce overlapping labels; this is most
 useful with a moderate number of salient ROIs/edges.
+
+
 
 ### Example data
 

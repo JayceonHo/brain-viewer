@@ -157,10 +157,14 @@ def plot_salient_edges(
             (``show_labels``) are only supported for static plots -- see
             "Label support" below.
         display_mode: Glass-brain display mode for static plots.
-        show_labels: If True, annotate every ROI that participates in at
-            least one salient edge with its atlas region name (static
-            plots only).
+        show_labels: If True, annotate every plotted ROI with its atlas
+            region name (static plots only).
         label_fontsize: Font size for ROI name annotations.
+
+    Node filtering:
+        Only ROIs that participate in at least one salient (nonzero) edge
+        are drawn as nodes; all other atlas regions are omitted from the
+        plot entirely (both static and interactive modes).
 
     Label support:
         nilearn's ``view_connectome`` (used for ``interactive=True``) has no
@@ -187,6 +191,15 @@ def plot_salient_edges(
     if edge_threshold is None:
         edge_threshold = "0%"  # show all nonzero edges
 
+    # Only show nodes that participate in at least one salient (nonzero)
+    # edge; drop all other ROIs from both the matrix and coordinates so
+    # nilearn doesn't render every atlas region as a node.
+    active_mask = np.any(matrix != 0, axis=1) | np.any(matrix != 0, axis=0)
+    active_indices = np.nonzero(active_mask)[0]
+    active_matrix = matrix[np.ix_(active_indices, active_indices)]
+    active_coords = atlas.coords[active_indices]
+    active_labels = [atlas.labels[i] for i in active_indices]
+
     if interactive:
         if show_labels:
             print(
@@ -194,15 +207,15 @@ def plot_salient_edges(
                 "(nilearn's view_connectome does not support node labels)."
             )
         return plotting.view_connectome(
-            matrix,
-            atlas.coords,
+            active_matrix,
+            active_coords,
             edge_threshold=edge_threshold,
             node_size=node_size,
         )
 
     display = plotting.plot_connectome(
-        matrix,
-        atlas.coords,
+        active_matrix,
+        active_coords,
         node_color=node_color,
         node_size=node_size,
         edge_cmap=edge_cmap,
@@ -213,10 +226,6 @@ def plot_salient_edges(
     )
 
     if show_labels:
-        active_mask = np.any(matrix != 0, axis=1) | np.any(matrix != 0, axis=0)
-        active_indices = np.nonzero(active_mask)[0]
-        active_coords = atlas.coords[active_indices]
-        active_labels = [atlas.labels[i] for i in active_indices]
         _annotate_labels(display, active_coords, active_labels, label_fontsize)
 
     return _finalize_display(display, output_file)

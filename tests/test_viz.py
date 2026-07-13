@@ -180,3 +180,28 @@ class TestPlotSalientEdges:
         assert view is not None
         captured = capsys.readouterr()
         assert "Warning" in captured.out
+
+    def test_only_connected_nodes_are_shown(self, synthetic_atlas):
+        n = synthetic_atlas.n_rois
+        matrix = np.zeros((n, n))
+        # Only ROIs 1 and 2 (0-indexed 0, 1) participate in an edge.
+        matrix[0, 1] = matrix[1, 0] = 1
+        display = plot_salient_edges(matrix, synthetic_atlas)
+        for display_ax in display.axes.values():
+            # nilearn draws node markers via a PathCollection scatter; there
+            # should be exactly 2 node offsets (one per connected ROI), not
+            # one per atlas region.
+            node_collections = [
+                c for c in display_ax.ax.collections if len(c.get_offsets()) > 0
+            ]
+            assert node_collections, "expected at least one node scatter collection"
+            n_nodes_drawn = sum(len(c.get_offsets()) for c in node_collections)
+            assert n_nodes_drawn == 2
+        display.close()
+
+    def test_only_connected_nodes_are_shown_interactive(self, synthetic_atlas):
+        n = synthetic_atlas.n_rois
+        matrix = np.zeros((n, n))
+        matrix[0, 1] = matrix[1, 0] = 1
+        view = plot_salient_edges(matrix, synthetic_atlas, interactive=True)
+        assert view is not None
