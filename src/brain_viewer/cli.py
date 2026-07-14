@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     rois_parser.add_argument(
         "--cache-dir",
         default=None,
-        help="Directory for cached atlas data (default: ~/.brain_viewer_cache).",
+        help="Directory for cached atlas data (default: ./.brain_viewer_cache).",
     )
 
     # --- edges subcommand ---------------------------------------------
@@ -154,7 +154,7 @@ def build_parser() -> argparse.ArgumentParser:
     edges_parser.add_argument(
         "--cache-dir",
         default=None,
-        help="Directory for cached atlas data (default: ~/.brain_viewer_cache).",
+        help="Directory for cached atlas data (default: ./.brain_viewer_cache).",
     )
 
     return parser

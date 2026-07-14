@@ -37,10 +37,15 @@ pip install -e .
 This installs the `brain-viewer` CLI command and the `brain_viewer` Python
 package. Requires Python ≥ 3.9.
 
-The first time you use `aal116` or `cc200`, brain-viewer will download the
-atlas data (from nilearn's AAL source or the ABIDE S3 bucket respectively)
-and cache it under `~/.brain_viewer_cache` (override with the
-`BRAIN_VIEWER_CACHE` environment variable, or `--cache-dir` on the CLI).
+Pre-computed atlas data (region labels + MNI centroid coordinates) for both
+`aal116` and `cc200` ships with the package itself
+(`src/brain_viewer/data/*.npz`), so **no network access or download is
+required** to use either atlas out of the box. If you delete/replace those
+bundled files, brain-viewer falls back to downloading the atlas data (from
+nilearn's AAL source or the ABIDE S3 bucket respectively) and caching it
+under `./.brain_viewer_cache` in the current working directory (override
+with the `BRAIN_VIEWER_CACHE` environment variable, or `--cache-dir` on the
+CLI).
 
 ## ROI indexing convention
 
@@ -222,6 +227,7 @@ print(atlas.coord_for(1))    # array([-38.9, -7.0, 49.6]) (MNI coords)
 ```
 src/brain_viewer/
 ├── atlases.py   # Atlas abstraction: AAL116 (nilearn) / CC200 (S3 download), centroid computation, caching
+├── data/        # Bundled pre-computed atlas coordinates (aal116_coords.npz, cc200_coords.npz) — no download needed
 ├── io.py        # Parsing of ROI index lists and N x N edge matrices from text files
 ├── viz.py       # plot_salient_rois / plot_salient_edges (built on nilearn.plotting)
 └── cli.py       # `brain-viewer rois` / `brain-viewer edges` command-line entry points
@@ -240,8 +246,10 @@ pytest tests/
 ```
 
 Tests use a small synthetic 6-region atlas and don't require network
-access. (End-to-end verification with real AAL116/CC200 data requires
-network access to download the atlas files.)
+access. (End-to-end verification with real AAL116/CC200 data uses the
+bundled coordinate files by default and also doesn't require network
+access — unless the bundled `.npz` files are removed, in which case the
+real download path is exercised.)
 
 ## Notes on the atlases
 

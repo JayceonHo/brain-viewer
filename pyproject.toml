@@ -29,3 +29,6 @@ brain-viewer = "brain_viewer.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"brain_viewer.data" = ["*.npz"]

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 from typing import Optional
 
@@ -39,8 +40,15 @@ CC200_URL = (
 )
 
 DEFAULT_CACHE_DIR = Path(
-    os.environ.get("BRAIN_VIEWER_CACHE", Path.home() / ".brain_viewer_cache")
+    os.environ.get("BRAIN_VIEWER_CACHE", Path.cwd() / ".brain_viewer_cache")
 )
+
+# Pre-computed labels + MNI centroid coordinates are shipped with the
+# package (see src/brain_viewer/data/) so that neither atlas requires a
+# network download in the common case. These are the same derived
+# coordinates that _load_aal116/_load_cc200 would otherwise compute from a
+# freshly-downloaded atlas volume and write into the on-disk cache.
+_BUNDLED_DATA_PACKAGE = "brain_viewer.data"
 
 _SUPPORTED_ATLASES = ("aal116", "cc200")
 
@@ -95,8 +103,9 @@ def get_atlas(name: str, cache_dir: Optional[Path] = None) -> Atlas:
     Args:
         name: One of "aal116" or "cc200" (case-insensitive).
         cache_dir: Directory used to cache downloaded atlas data and
-            derived coordinates. Defaults to ``~/.brain_viewer_cache``
-            (overridable via the ``BRAIN_VIEWER_CACHE`` env var).
+            derived coordinates. Defaults to ``./.brain_viewer_cache`` in
+            the current working directory (overridable via the
+            ``BRAIN_VIEWER_CACHE`` env var).
 
     Returns:
         The requested :class:`Atlas` instance.
@@ -116,6 +125,27 @@ def get_atlas(name: str, cache_dir: Optional[Path] = None) -> Atlas:
     )
 
 
+def _load_bundled(atlas_name: str) -> Optional[Atlas]:
+    """Load an atlas from the pre-computed data shipped with the package,
+    if present. Returns ``None`` if no bundled file exists for this atlas
+    (e.g. in an editable/source checkout that predates bundling).
+    """
+    filename = f"{atlas_name}_coords.npz"
+    try:
+        bundled = resources.files(_BUNDLED_DATA_PACKAGE).joinpath(filename)
+        if not bundled.is_file():
+            return None
+        with resources.as_file(bundled) as path:
+            data = np.load(path, allow_pickle=True)
+            return Atlas(
+                name=atlas_name,
+                labels=list(data["labels"]),
+                coords=data["coords"],
+            )
+    except (ModuleNotFoundError, FileNotFoundError):
+        return None
+
+
 # ---------------------------------------------------------------------------
 # AAL116
 # ---------------------------------------------------------------------------
@@ -130,6 +160,10 @@ def _load_aal116(cache_dir: Path) -> Atlas:
     ordering and assign sequential indices 1..116 to match the conventional
     AAL116 numbering used in most FC toolboxes/papers.
     """
+    bundled = _load_bundled("aal116")
+    if bundled is not None:
+        return bundled
+
     cache_file = cache_dir / "aal116_coords.npz"
     if cache_file.exists():
         data = np.load(cache_file, allow_pickle=True)
@@ -186,6 +220,10 @@ def _load_cc200(cache_dir: Path) -> Atlas:
     are identified purely by their integer index (1-200), consistent with
     how CC200 is used in the ABIDE/functional-connectivity literature.
     """
+    bundled = _load_bundled("cc200")
+    if bundled is not None:
+        return bundled
+
     cache_file = cache_dir / "cc200_coords.npz"
     if cache_file.exists():
         data = np.load(cache_file, allow_pickle=True)
