@@ -67,6 +67,24 @@ class TestRoisCommand:
         assert code == 0
         assert out.exists()
 
+    def test_dpi_flag(self, tmp_path):
+        out = tmp_path / "rois_hires.png"
+        code = cli_module.main(
+            [
+                "rois",
+                "--atlas",
+                "aal116",
+                "--input",
+                "1,2",
+                "--output",
+                str(out),
+                "--dpi",
+                "600",
+            ]
+        )
+        assert code == 0
+        assert out.exists()
+
 
 class TestEdgesCommand:
     def test_static_output(self, tmp_path, synthetic_atlas):
@@ -131,6 +149,32 @@ class TestEdgesCommand:
                 "--output",
                 str(out),
                 "--show-labels",
+            ]
+        )
+        assert code == 0
+        assert out.exists()
+
+    def test_dpi_flag(self, tmp_path, synthetic_atlas):
+        n = synthetic_atlas.n_rois
+        matrix_file = tmp_path / "edges.txt"
+        rows = []
+        for i in range(n):
+            row = ["1" if (i, j) in {(0, 1), (1, 0)} else "0" for j in range(n)]
+            rows.append(" ".join(row))
+        matrix_file.write_text("\n".join(rows))
+
+        out = tmp_path / "edges_hires.png"
+        code = cli_module.main(
+            [
+                "edges",
+                "--atlas",
+                "aal116",
+                "--input",
+                str(matrix_file),
+                "--output",
+                str(out),
+                "--dpi",
+                "600",
             ]
         )
         assert code == 0

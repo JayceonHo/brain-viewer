@@ -50,6 +50,32 @@ class TestPlotSalientRois:
         assert display is not None
         display.close()
 
+    def test_default_dpi_is_300(self, synthetic_atlas, tmp_path, monkeypatch):
+        captured = {}
+        display = plot_salient_rois([1, 2], synthetic_atlas)
+        original_savefig = display.savefig
+
+        def fake_savefig(filename, dpi=None):
+            captured["dpi"] = dpi
+            return original_savefig(filename, dpi=dpi)
+
+        monkeypatch.setattr(display, "savefig", fake_savefig)
+        out = tmp_path / "rois.png"
+        from brain_viewer.viz import _finalize_display
+
+        _finalize_display(display, str(out))
+        assert captured["dpi"] == 300
+
+    def test_custom_dpi_is_applied(self, synthetic_atlas, tmp_path):
+        out_default = tmp_path / "rois_default.png"
+        out_high = tmp_path / "rois_high.png"
+        plot_salient_rois([1, 2], synthetic_atlas, output_file=str(out_default))
+        plot_salient_rois(
+            [1, 2], synthetic_atlas, output_file=str(out_high), dpi=600
+        )
+        # A higher DPI should produce a larger (more detailed) PNG file.
+        assert out_high.stat().st_size >= out_default.stat().st_size
+
     def test_show_labels_static(self, synthetic_atlas, tmp_path):
         out = tmp_path / "rois_labeled.png"
         display = plot_salient_rois(

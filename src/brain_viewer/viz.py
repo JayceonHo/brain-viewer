@@ -41,6 +41,7 @@ def plot_salient_rois(
     display_mode: str = "ortho",
     show_labels: bool = False,
     label_fontsize: float = 7,
+    dpi: float = 300,
 ):
     """Visualize a set of salient brain ROIs on a glass-brain schematic.
 
@@ -63,6 +64,10 @@ def plot_salient_rois(
         show_labels: If True, annotate each plotted ROI with its atlas
             region name (static plots only).
         label_fontsize: Font size for ROI name annotations.
+        dpi: Resolution (dots per inch) used when saving the static plot.
+            Defaults to 300, suitable for direct use in print/publication
+            figures. Ignored when ``interactive=True`` or ``output_file``
+            is not given.
 
     Label support:
         nilearn's ``view_connectome`` (used for ``interactive=True``) has no
@@ -117,7 +122,7 @@ def plot_salient_rois(
     if show_labels:
         _annotate_labels(display, coords, labels, label_fontsize)
 
-    return _finalize_display(display, output_file)
+    return _finalize_display(display, output_file, dpi)
 
 
 def plot_salient_edges(
@@ -134,6 +139,7 @@ def plot_salient_edges(
     display_mode: str = "ortho",
     show_labels: bool = False,
     label_fontsize: float = 7,
+    dpi: float = 300,
 ):
     """Visualize salient functional connections (edges) on a glass-brain.
 
@@ -160,6 +166,10 @@ def plot_salient_edges(
         show_labels: If True, annotate every plotted ROI with its atlas
             region name (static plots only).
         label_fontsize: Font size for ROI name annotations.
+        dpi: Resolution (dots per inch) used when saving the static plot.
+            Defaults to 300, suitable for direct use in print/publication
+            figures. Ignored when ``interactive=True`` or ``output_file``
+            is not given.
 
     Node filtering:
         Only ROIs that participate in at least one salient (nonzero) edge
@@ -228,7 +238,7 @@ def plot_salient_edges(
     if show_labels:
         _annotate_labels(display, active_coords, active_labels, label_fontsize)
 
-    return _finalize_display(display, output_file)
+    return _finalize_display(display, output_file, dpi)
 
 
 def _annotate_labels(
@@ -258,13 +268,13 @@ def _annotate_labels(
             )
 
 
-def _finalize_display(display, output_file: Optional[str]):
+def _finalize_display(display, output_file: Optional[str], dpi: float = 300):
     """Save (if requested) and appropriately return/close a plot_connectome
     display object, mirroring nilearn's own output_file handling (save +
     close, return None) since we defer saving until after label annotation.
     """
     if output_file is not None:
-        display.savefig(output_file)
+        display.savefig(output_file, dpi=dpi)
         display.close()
         return None
     return display

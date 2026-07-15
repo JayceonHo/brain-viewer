@@ -16,7 +16,10 @@ Two atlases are supported:
   is downloaded from the ABIDE Preprocessed Connectomes Project's public S3
   bucket. ROI centroid coordinates (MNI space) are computed directly from
   the volume using the center-of-mass of each label, transformed through
-  the image affine.
+  the image affine. Since CC200 regions are functionally- (not
+  anatomically-) defined, they have no official names; each region is
+  labeled with the AAL116 anatomical region containing (or nearest to) its
+  centroid, e.g. ``"CC200_ROI_42_Precentral_R"``.
 
 Both atlases expose the same interface via the :class:`Atlas` dataclass:
 ``labels`` (region names, 1-indexed to match ``coords``) and ``coords``
@@ -216,9 +219,12 @@ def _load_cc200(cache_dir: Path) -> Atlas:
     """Build the CC200 atlas by downloading the parcellation volume and
     computing region centroids in MNI space.
 
-    CC200 region labels are not semantically named (unlike AAL); regions
-    are identified purely by their integer index (1-200), consistent with
-    how CC200 is used in the ABIDE/functional-connectivity literature.
+    CC200 regions are functionally- (not anatomically-) defined, so they
+    have no official semantic names. To give each region a human-readable
+    label, we look up which AAL116 anatomical region contains (or is
+    nearest to) each CC200 centroid, and label it e.g.
+    ``"CC200_ROI_42_Precentral_R"``. This is the standard convention used
+    to give data-driven functional atlases interpretable anatomical labels.
     """
     bundled = _load_bundled("cc200")
     if bundled is not None:
@@ -247,17 +253,60 @@ def _load_cc200(cache_dir: Path) -> Atlas:
         raise RuntimeError("CC200 atlas volume contains no non-zero labels.")
 
     coords = np.zeros((len(region_ids), 3), dtype=float)
-    labels = []
     for i, region_id in enumerate(region_ids):
         mask = data_arr == region_id
         com_voxel = ndimage.center_of_mass(mask)
         coords[i] = nib.affines.apply_affine(affine, com_voxel)
-        labels.append(f"CC200_ROI_{region_id}")
+
+    anatomical_names = _anatomical_names_for_coords(coords, cache_dir)
+    labels = [
+        f"CC200_ROI_{region_id}_{anatomical_names[i]}"
+        for i, region_id in enumerate(region_ids)
+    ]
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     np.savez(cache_file, labels=np.array(labels, dtype=object), coords=coords)
 
     return Atlas(name="cc200", labels=labels, coords=coords)
+
+
+def _anatomical_names_for_coords(coords: np.ndarray, cache_dir: Path) -> list[str]:
+    """Label each MNI coordinate with the name of the AAL116 region that
+    contains it (or, if the point falls outside every AAL region -- e.g. in
+    white matter, CSF, or outside the brain mask -- the nearest AAL region
+    by centroid distance, suffixed ``"(nearest)"``).
+    """
+    import nibabel as nib
+    from nilearn import datasets
+
+    aal = datasets.fetch_atlas_aal(
+        version="SPM12", data_dir=str(cache_dir / "nilearn_data")
+    )
+    code_to_label = dict(zip((int(idx) for idx in aal.indices), aal.labels))
+
+    img = nib.load(aal.maps)
+    data_arr = np.asarray(img.dataobj)
+    inv_affine = np.linalg.inv(img.affine)
+
+    aal_atlas = _load_aal116(cache_dir)
+
+    names = []
+    for coord in coords:
+        voxel = nib.affines.apply_affine(inv_affine, coord)
+        voxel_idx = tuple(int(round(v)) for v in voxel)
+        code = 0
+        if all(0 <= voxel_idx[d] < data_arr.shape[d] for d in range(3)):
+            code = int(data_arr[voxel_idx])
+
+        if code != 0 and code in code_to_label:
+            names.append(code_to_label[code])
+        else:
+            # Fall back to the nearest AAL region centroid.
+            dists = np.linalg.norm(aal_atlas.coords - coord, axis=1)
+            nearest_label = aal_atlas.labels[int(np.argmin(dists))]
+            names.append(f"{nearest_label}(nearest)")
+
+    return names
 
 
 def _download_cc200_nifti(cache_dir: Path) -> Path:

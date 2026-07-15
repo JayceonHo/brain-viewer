@@ -40,3 +40,73 @@ class TestGetAtlas:
     def test_unknown_atlas_raises(self):
         with pytest.raises(ValueError):
             get_atlas("not_a_real_atlas")
+
+
+class TestAnatomicalNamesForCoords:
+    """Tests for the CC200-labeling helper using a small synthetic AAL
+    volume + fetch_atlas_aal stand-in, so no network access is required."""
+
+    def _make_fake_aal_dataset(self, tmp_path):
+        import nibabel as nib
+
+        # A tiny 3x3x3 volume with two labeled regions (codes 2001, 2002)
+        # at opposite corners, identity-like affine mapping voxel (i, j, k)
+        # -> MNI (i*10, j*10, k*10).
+        data = np.zeros((3, 3, 3), dtype=np.int16)
+        data[0, 0, 0] = 2001  # region A, centered at MNI (0, 0, 0)
+        data[2, 2, 2] = 2002  # region B, centered at MNI (20, 20, 20)
+        affine = np.diag([10.0, 10.0, 10.0, 1.0])
+        img = nib.Nifti1Image(data, affine)
+        maps_path = tmp_path / "fake_aal.nii.gz"
+        nib.save(img, str(maps_path))
+
+        class FakeAALDataset:
+            maps = str(maps_path)
+            indices = ["2001", "2002"]
+            labels = ["Region_A", "Region_B"]
+
+        return FakeAALDataset()
+
+    def test_labels_coords_inside_regions(self, tmp_path, monkeypatch):
+        from nilearn import datasets
+
+        from brain_viewer import atlases
+
+        fake_dataset = self._make_fake_aal_dataset(tmp_path)
+        monkeypatch.setattr(datasets, "fetch_atlas_aal", lambda **kwargs: fake_dataset)
+        # _load_aal116 also needs to resolve without hitting the network;
+        # reuse the same fake dataset to build a matching Atlas.
+        monkeypatch.setattr(
+            atlases,
+            "_load_aal116",
+            lambda cache_dir: atlases.Atlas(
+                name="aal116", labels=["Region_A", "Region_B"],
+                coords=np.array([[0.0, 0.0, 0.0], [20.0, 20.0, 20.0]]),
+            ),
+        )
+
+        coords = np.array([[0.0, 0.0, 0.0], [20.0, 20.0, 20.0]])
+        names = atlases._anatomical_names_for_coords(coords, tmp_path)
+        assert names == ["Region_A", "Region_B"]
+
+    def test_falls_back_to_nearest_outside_all_regions(self, tmp_path, monkeypatch):
+        from nilearn import datasets
+
+        from brain_viewer import atlases
+
+        fake_dataset = self._make_fake_aal_dataset(tmp_path)
+        monkeypatch.setattr(datasets, "fetch_atlas_aal", lambda **kwargs: fake_dataset)
+        monkeypatch.setattr(
+            atlases,
+            "_load_aal116",
+            lambda cache_dir: atlases.Atlas(
+                name="aal116", labels=["Region_A", "Region_B"],
+                coords=np.array([[0.0, 0.0, 0.0], [20.0, 20.0, 20.0]]),
+            ),
+        )
+
+        # A coordinate that maps to an unlabeled (code 0) voxel, closer to
+        # Region_A's centroid than Region_B's.
+        coords = np.array([[12.0, 0.0, 0.0]])
+        names = atlases._anatomical_names_for_coords(coords, tmp_path)
+        assert names == ["Region_A(nearest)"]

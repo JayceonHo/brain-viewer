@@ -87,6 +87,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Font size for ROI name annotations (default: 7).",
     )
     rois_parser.add_argument(
+        "--dpi",
+        type=float,
+        default=300,
+        help="Resolution (dots per inch) for the saved static plot "
+        "(default: 300, suitable for publication figures).",
+    )
+    rois_parser.add_argument(
         "--cache-dir",
         default=None,
         help="Directory for cached atlas data (default: ./.brain_viewer_cache).",
@@ -152,6 +159,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Font size for ROI name annotations (default: 7).",
     )
     edges_parser.add_argument(
+        "--dpi",
+        type=float,
+        default=300,
+        help="Resolution (dots per inch) for the saved static plot "
+        "(default: 300, suitable for publication figures).",
+    )
+    edges_parser.add_argument(
         "--cache-dir",
         default=None,
         help="Directory for cached atlas data (default: ./.brain_viewer_cache).",
@@ -174,6 +188,7 @@ def _run_rois(args: argparse.Namespace) -> int:
         display_mode=args.display_mode,
         show_labels=args.show_labels,
         label_fontsize=args.label_fontsize,
+        dpi=args.dpi,
     )
 
     if args.interactive:
@@ -198,6 +213,7 @@ def _run_edges(args: argparse.Namespace) -> int:
         display_mode=args.display_mode,
         show_labels=args.show_labels,
         label_fontsize=args.label_fontsize,
+        dpi=args.dpi,
     )
 
     if args.interactive:

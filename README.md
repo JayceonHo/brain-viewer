@@ -131,9 +131,9 @@ brain-viewer edges --atlas cc200 --input edges.txt --interactive --output edges.
 ### Show ROI name labels
 
 Both subcommands support `--show-labels` to annotate each plotted ROI with
-its atlas region name (e.g. `Precentral_L`, or `CC200_ROI_42`), placed next
-to its marker on the static plot. Use `--label-fontsize` to control the
-annotation font size (default: `7`).
+its atlas region name (e.g. `Precentral_L`, or `CC200_ROI_42_Precentral_R`),
+placed next to its marker on the static plot. Use `--label-fontsize` to
+control the annotation font size (default: `7`).
 
 ```bash
 brain-viewer rois --atlas aal116 --input "1,42,90,116" --output rois.png --show-labels
@@ -176,9 +176,10 @@ brain-viewer edges --help
 
 Common options: `--atlas {aal116,cc200}`, `--input`, `--output`, `--title`,
 `--node-color`, `--node-size`, `--display-mode` (`ortho`, `x`, `y`, `z`,
-`lyrz`, ...), `--interactive`, `--show-labels`, `--label-fontsize`,
-`--cache-dir`. `edges` additionally has `--edge-threshold` (default
-`"0%"`, i.e. show all nonzero edges).
+`lyrz`, ...), `--interactive`, `--show-labels`, `--label-fontsize`, `--dpi`
+(default `300`, for publication-quality static PNGs), `--cache-dir`.
+`edges` additionally has `--edge-threshold` (default `"0%"`, i.e. show all
+nonzero edges).
 
 ## Python API usage
 
@@ -231,6 +232,8 @@ src/brain_viewer/
 ├── io.py        # Parsing of ROI index lists and N x N edge matrices from text files
 ├── viz.py       # plot_salient_rois / plot_salient_edges (built on nilearn.plotting)
 └── cli.py       # `brain-viewer rois` / `brain-viewer edges` command-line entry points
+scripts/
+└── regenerate_bundled_atlas_data.py   # Rebuilds src/brain_viewer/data/*.npz from scratch (network required)
 examples/
 ├── generate_example_matrices.py   # Script that (re)generates the example matrices below
 ├── example_edges_aal116.txt       # Pre-generated random 116x116 salient-edge matrix
@@ -259,7 +262,11 @@ real download path is exercised.)
 - **CC200** is a *functional* atlas — regions were derived by
   spatially-constrained spectral clustering of resting-state fMRI data
   (originally from the ABIDE dataset). Because CC200's regions are
-  data-driven, they don't have anatomical names; brain-viewer labels them
-  `CC200_ROI_<id>`.
+  data-driven, they have no official anatomical names; brain-viewer labels
+  each region as `CC200_ROI_<id>_<aal_region>`, where `<aal_region>` is the
+  AAL116 anatomical region containing (or, failing that, nearest to) the
+  CC200 region's centroid — e.g. `CC200_ROI_42_Precentral_R`. A handful of
+  centroids that fall outside every AAL region (e.g. in ventricles/CSF) are
+  labeled with their nearest AAL region, suffixed `(nearest)`.
 - Both atlases report ROI centroid coordinates in MNI space, which is what
   nilearn's `plot_connectome`/`view_connectome` expect for node placement.
