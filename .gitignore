@@ -9,5 +9,8 @@ venv/
 *.png
 examples/
 
+
+*.png
+
 # cached atlas downloads
 .brain_viewer_cache/

@@ -1,0 +1,8 @@
+0	CB&SC	Cerebellar & Subcortical
+1	VN	Visual Network
+2	SMN	Somatomotor Network
+3	DAN	Dorsal Attention Network
+4	VAN	Ventral Attention Network
+5	LN	Limbic Network
+6	FPN	Frontoparietal Network
+7	DMN	Default Mode Network

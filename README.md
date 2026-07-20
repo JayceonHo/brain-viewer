@@ -14,6 +14,10 @@ Built on top of [nilearn](https://nilearn.github.io/)'s
 - **Salient edge visualization** — plot a user-supplied N×N matrix (binary
   significance mask or weighted values) as functional connections between
   regions.
+- **Chord-diagram visualization** — render salient functional connections
+  as a circular chord diagram, with nodes grouped and colored by
+  functional network (e.g. Yeo-7 + cerebellar/subcortical), independent
+  of the glass-brain views above.
 - **Two atlases**:
   - `aal116` — Automated Anatomical Labeling atlas, 116 anatomical regions
     (Tzourio-Mazoyer et al., 2002). Fetched automatically via nilearn, with
@@ -147,6 +151,48 @@ labels, so `--show-labels` is ignored (with a warning) in that mode. Dense
 matrices with many active ROIs can produce overlapping labels; this is most
 useful with a moderate number of salient ROIs/edges.
 
+### Chord diagram
+
+`brain-viewer chord` renders salient functional connections as a circular
+chord diagram — ROIs are arranged around a ring, grouped into contiguous
+colored arcs by functional network (e.g. Yeo-7 + a cerebellar/subcortical
+group), with each ROI labeled radially and salient edges drawn as curved
+chords through the circle's interior. This is a schematic, non-anatomical
+complement to the glass-brain `edges` view above, and is independent of the
+`--atlas` flag — instead it requires a *node file* describing each ROI's
+network membership and label (in the same row order as the edge matrix):
+
+```bash
+brain-viewer chord \
+    --input ./examples/example_edges_cc200.txt \
+    --node-file cc200_.node \
+    --community-file community.txt \
+    --top-edges 30 \
+    --output chord.png \
+    --title "Salient connections (top 30)"
+```
+
+- `--node-file` is a BrainNet-Viewer-style `.node` file (`x y z
+  network_id size label`, whitespace-separated), supplying each ROI's
+  network/community id (for arc grouping/coloring) and label (for the
+  radial text annotation). `cc200_.node` and `aal116_.node` (bundled in
+  the repo root) provide this for the CC200 and AAL116 atlases
+  respectively, using an 8-network Yeo-7 + CB&SC (cerebellar/subcortical)
+  scheme.
+- `--community-file` is an optional `network_id  abbreviation  full name`
+  file (e.g. `community.txt`) used to label the legend with each network's
+  abbreviation (e.g. `DMN`); if omitted, the legend falls back to
+  `Network <id>`.
+- `--top-edges N` only draws the N strongest salient edges (ranked by
+  `|weight|`, ties broken by row/column order), useful for decluttering
+  dense matrices. Omit it to draw every nonzero edge.
+- Edge weight controls chord width — for a weighted matrix, stronger
+  connections are drawn as thicker chords; binary (0/1) matrices draw
+  every edge at a fixed width.
+- Unlike `edges`, the chord diagram always shows every ROI in the node
+  file around the ring (not just ones with salient connections), since the
+  ring itself represents the full atlas/parcellation.
+
 
 
 ### Example data
@@ -172,6 +218,7 @@ python examples/generate_example_matrices.py
 ```bash
 brain-viewer rois --help
 brain-viewer edges --help
+brain-viewer chord --help
 ```
 
 Common options: `--atlas {aal116,cc200}`, `--input`, `--output`, `--title`,
@@ -179,7 +226,8 @@ Common options: `--atlas {aal116,cc200}`, `--input`, `--output`, `--title`,
 `lyrz`, ...), `--interactive`, `--show-labels`, `--label-fontsize`, `--dpi`
 (default `300`, for publication-quality static PNGs), `--cache-dir`.
 `edges` additionally has `--edge-threshold` (default `"0%"`, i.e. show all
-nonzero edges).
+nonzero edges). `chord` takes `--node-file`, `--community-file`, and
+`--top-edges` instead of `--atlas` (see "Chord diagram" above).
 
 ## Python API usage
 
@@ -214,6 +262,27 @@ view = plot_salient_rois([3, 17, 42], atlas, interactive=True)
 view.save_as_html("rois.html")
 ```
 
+Chord diagram (independent of `Atlas`/`get_atlas` — uses a node file instead):
+
+```python
+from brain_viewer import plot_chord, read_node_file, read_community_file
+
+node_info = read_node_file("cc200_.node")          # per-ROI network id + label
+community = read_community_file("community.txt")   # network id -> abbr/full name
+
+matrix = np.zeros((node_info.n_rois, node_info.n_rois))
+matrix[1, 41] = matrix[41, 1] = 0.8  # a weighted salient edge
+
+plot_chord(
+    matrix,
+    node_info,
+    community_file=community,
+    top_edges=30,
+    output_file="chord.png",
+    title="Salient connections (top 30)",
+)
+```
+
 Inspecting atlas metadata:
 
 ```python
@@ -229,15 +298,23 @@ print(atlas.coord_for(1))    # array([-38.9, -7.0, 49.6]) (MNI coords)
 src/brain_viewer/
 ├── atlases.py   # Atlas abstraction: AAL116 (nilearn) / CC200 (S3 download), centroid computation, caching
 ├── data/        # Bundled pre-computed atlas coordinates (aal116_coords.npz, cc200_coords.npz) — no download needed
-├── io.py        # Parsing of ROI index lists and N x N edge matrices from text files
+├── io.py        # Parsing of ROI index lists, N x N edge matrices, and .node/community.txt files from text files
 ├── viz.py       # plot_salient_rois / plot_salient_edges (built on nilearn.plotting)
-└── cli.py       # `brain-viewer rois` / `brain-viewer edges` command-line entry points
+├── chord.py     # plot_chord (matplotlib-based circular chord diagram)
+└── cli.py       # `brain-viewer rois` / `edges` / `chord` command-line entry points
 scripts/
-└── regenerate_bundled_atlas_data.py   # Rebuilds src/brain_viewer/data/*.npz from scratch (network required)
+├── regenerate_bundled_atlas_data.py           # Rebuilds src/brain_viewer/data/*.npz from scratch (network required)
+├── generate_cc200_aal_style_node_file.py      # Regenerates cc200_.node's labels from cc200.node + real coordinates
+└── generate_aal116_yeo_network_node_file.py   # Regenerates aal116_.node's network ids from aal116.node + real Yeo-7 atlas
 examples/
 ├── generate_example_matrices.py   # Script that (re)generates the example matrices below
 ├── example_edges_aal116.txt       # Pre-generated random 116x116 salient-edge matrix
 └── example_edges_cc200.txt        # Pre-generated random 200x200 salient-edge matrix
+cc200_.node, aal116_.node   # Node files used by `chord` (network id + AAL-style label per ROI)
+cc200.node, aal116.node     # Original/raw node files these were derived from (see scripts/ above);
+                            # kept as the source input for regenerating cc200_.node/aal116_.node
+community.txt               # Network id -> abbreviation/full name mapping for the chord diagram legend
+example.png                  # Reference chord-diagram style (ABIDE-I, from an external paper/figure)
 tests/           # Unit tests using synthetic atlas data (no network required)
 ```
 

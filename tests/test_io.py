@@ -1,9 +1,18 @@
 """Tests for brain_viewer.io — no network access required."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from brain_viewer.io import read_edge_matrix, read_roi_indices
+from brain_viewer.io import (
+    read_community_file,
+    read_edge_matrix,
+    read_node_file,
+    read_roi_indices,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestReadRoiIndices:
@@ -132,3 +141,98 @@ class TestReadEdgeMatrix:
         f.write_text("")
         with pytest.raises(ValueError):
             read_edge_matrix(f)
+
+
+class TestReadNodeFile:
+    def test_basic_parsing(self, tmp_path):
+        f = tmp_path / "test.node"
+        f.write_text(
+            "-39.7\t-85.3\t0.2\t1\t1\tMOG.L.1\n"
+            "-49.7\t-60.6\t22.2\t7\t1\tMTG.L.1\n"
+            "13.1\t-64.7\t23.5\t1\t1\tPCUN.R.1\n"
+        )
+        info = read_node_file(f)
+        assert info.n_rois == 3
+        assert info.coords.shape == (3, 3)
+        np.testing.assert_array_equal(info.network_ids, [1, 7, 1])
+        assert info.labels == ["MOG.L.1", "MTG.L.1", "PCUN.R.1"]
+        np.testing.assert_allclose(info.coords[0], [-39.7, -85.3, 0.2])
+
+    def test_skips_blank_lines(self, tmp_path):
+        f = tmp_path / "test.node"
+        f.write_text("1 2 3 0 1 A\n\n4 5 6 1 1 B\n\n")
+        info = read_node_file(f)
+        assert info.n_rois == 2
+        assert info.labels == ["A", "B"]
+
+    def test_real_cc200_node_file(self):
+        info = read_node_file(REPO_ROOT / "cc200_.node")
+        assert info.n_rois == 200
+        assert info.coords.shape == (200, 3)
+        assert len(set(info.network_ids.tolist())) == 8
+        assert len(set(info.labels)) == 200
+
+    def test_missing_file_raises(self):
+        with pytest.raises(ValueError):
+            read_node_file("this_node_file_does_not_exist_12345.node")
+
+    def test_empty_file_raises(self, tmp_path):
+        f = tmp_path / "empty.node"
+        f.write_text("")
+        with pytest.raises(ValueError):
+            read_node_file(f)
+
+    def test_too_few_columns_raises(self, tmp_path):
+        f = tmp_path / "test.node"
+        f.write_text("1 2 3 0 1\n")  # missing label column
+        with pytest.raises(ValueError):
+            read_node_file(f)
+
+    def test_non_numeric_coord_raises(self, tmp_path):
+        f = tmp_path / "test.node"
+        f.write_text("foo 2 3 0 1 A\n")
+        with pytest.raises(ValueError):
+            read_node_file(f)
+
+
+class TestReadCommunityFile:
+    def test_basic_parsing(self, tmp_path):
+        f = tmp_path / "community.txt"
+        f.write_text(
+            "0\tCB&SC\tCerebellar & Subcortical\n"
+            "1\tVN\tVisual Network\n"
+        )
+        result = read_community_file(f)
+        assert set(result.keys()) == {0, 1}
+        assert result[0].abbr == "CB&SC"
+        assert result[0].full_name == "Cerebellar & Subcortical"
+        assert result[1].abbr == "VN"
+        assert result[1].full_name == "Visual Network"
+
+    def test_real_community_file(self):
+        result = read_community_file(REPO_ROOT / "community.txt")
+        assert len(result) == 8
+        assert result[7].abbr == "DMN"
+        assert result[7].full_name == "Default Mode Network"
+
+    def test_missing_file_raises(self):
+        with pytest.raises(ValueError):
+            read_community_file("this_community_file_does_not_exist_12345.txt")
+
+    def test_empty_file_raises(self, tmp_path):
+        f = tmp_path / "empty.txt"
+        f.write_text("")
+        with pytest.raises(ValueError):
+            read_community_file(f)
+
+    def test_too_few_fields_raises(self, tmp_path):
+        f = tmp_path / "community.txt"
+        f.write_text("0 CB&SC\n")
+        with pytest.raises(ValueError):
+            read_community_file(f)
+
+    def test_non_integer_id_raises(self, tmp_path):
+        f = tmp_path / "community.txt"
+        f.write_text("foo CB&SC Cerebellar\n")
+        with pytest.raises(ValueError):
+            read_community_file(f)

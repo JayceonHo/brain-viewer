@@ -181,6 +181,101 @@ class TestEdgesCommand:
         assert out.exists()
 
 
+class TestChordCommand:
+    def _write_node_file(self, tmp_path, n=8):
+        node_file = tmp_path / "test.node"
+        lines = []
+        for i in range(n):
+            net = i % 8
+            lines.append(f"{float(i)} {float(i)*2} {float(i)*3} {net} 1 NODE.{i}")
+        node_file.write_text("\n".join(lines))
+        return node_file
+
+    def _write_matrix_file(self, tmp_path, n=8):
+        matrix_file = tmp_path / "edges.txt"
+        rows = []
+        for i in range(n):
+            row = ["1" if (i, j) in {(0, 1), (1, 0)} else "0" for j in range(n)]
+            rows.append(" ".join(row))
+        matrix_file.write_text("\n".join(rows))
+        return matrix_file
+
+    def test_static_output(self, tmp_path):
+        node_file = self._write_node_file(tmp_path)
+        matrix_file = self._write_matrix_file(tmp_path)
+        out = tmp_path / "chord.png"
+        code = cli_module.main(
+            [
+                "chord",
+                "--input",
+                str(matrix_file),
+                "--node-file",
+                str(node_file),
+                "--output",
+                str(out),
+            ]
+        )
+        assert code == 0
+        assert out.exists()
+
+    def test_with_community_file_and_top_edges(self, tmp_path):
+        node_file = self._write_node_file(tmp_path)
+        matrix_file = self._write_matrix_file(tmp_path)
+        community_file = tmp_path / "community.txt"
+        community_file.write_text("\n".join(f"{i}\tNET{i}\tNetwork {i}" for i in range(8)))
+        out = tmp_path / "chord.png"
+        code = cli_module.main(
+            [
+                "chord",
+                "--input",
+                str(matrix_file),
+                "--node-file",
+                str(node_file),
+                "--community-file",
+                str(community_file),
+                "--top-edges",
+                "1",
+                "--title",
+                "Test Chord",
+                "--output",
+                str(out),
+            ]
+        )
+        assert code == 0
+        assert out.exists()
+
+    def test_missing_node_file_returns_error_code(self, tmp_path, capsys):
+        matrix_file = self._write_matrix_file(tmp_path)
+        code = cli_module.main(
+            [
+                "chord",
+                "--input",
+                str(matrix_file),
+                "--node-file",
+                "does_not_exist.node",
+            ]
+        )
+        assert code == 1
+        captured = capsys.readouterr()
+        assert "Error" in captured.err
+
+    def test_mismatched_size_returns_error_code(self, tmp_path, capsys):
+        node_file = self._write_node_file(tmp_path, n=8)
+        matrix_file = self._write_matrix_file(tmp_path, n=4)
+        code = cli_module.main(
+            [
+                "chord",
+                "--input",
+                str(matrix_file),
+                "--node-file",
+                str(node_file),
+            ]
+        )
+        assert code == 1
+        captured = capsys.readouterr()
+        assert "Error" in captured.err
+
+
 class TestParserBasics:
     def test_missing_command_exits_nonzero(self):
         with pytest.raises(SystemExit):

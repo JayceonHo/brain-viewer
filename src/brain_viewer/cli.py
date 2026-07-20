@@ -1,12 +1,16 @@
 """Command-line interface for brain_viewer.
 
-Two subcommands:
+Three subcommands:
 
     brain-viewer rois --atlas aal116 --input salient_rois.txt --output rois.png
     brain-viewer edges --atlas cc200 --input salient_edges.txt --output edges.png
+    brain-viewer chord --input salient_edges.txt --node-file cc200_.node --output chord.png
 
-Both support ``--interactive`` to produce an interactive HTML view instead
-of a static image, and ``--title`` to set a plot title.
+``rois``/``edges`` support ``--interactive`` to produce an interactive
+HTML view instead of a static image, and ``--title`` to set a plot title.
+``chord`` renders a circular chord diagram (see :mod:`brain_viewer.chord`),
+grouping/coloring nodes by functional network rather than plotting them on
+a glass-brain schematic.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from brain_viewer.atlases import get_atlas
+from brain_viewer.chord import plot_chord
 from brain_viewer.viz import plot_salient_edges, plot_salient_rois
 
 
@@ -171,6 +176,59 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory for cached atlas data (default: ./.brain_viewer_cache).",
     )
 
+    # --- chord subcommand ----------------------------------------------
+    chord_parser = subparsers.add_parser(
+        "chord",
+        help="Render a circular chord diagram of salient functional "
+        "connections, grouped/colored by functional network.",
+    )
+    chord_parser.add_argument(
+        "--input",
+        required=True,
+        help="Path to a text file containing the N x N salient-edge matrix.",
+    )
+    chord_parser.add_argument(
+        "--node-file",
+        required=True,
+        help="Path to a BrainNet-Viewer-style .node file (x y z network_id "
+        "size label) supplying per-ROI network membership and label, in "
+        "the same row order as --input (e.g. cc200_.node, aal116_.node).",
+    )
+    chord_parser.add_argument(
+        "--community-file",
+        default=None,
+        help="Optional path to a community.txt-style file mapping network "
+        "id to abbreviation/full name, used to label the legend.",
+    )
+    chord_parser.add_argument(
+        "--output",
+        default=None,
+        help="Output file path for the static plot (e.g. chord.png).",
+    )
+    chord_parser.add_argument(
+        "--title", default=None, help="Optional plot title."
+    )
+    chord_parser.add_argument(
+        "--top-edges",
+        type=int,
+        default=None,
+        help="Only draw the top-N salient edges by |weight| (default: "
+        "draw all nonzero edges).",
+    )
+    chord_parser.add_argument(
+        "--label-fontsize",
+        type=float,
+        default=5.5,
+        help="Font size for the per-node radial labels (default: 5.5).",
+    )
+    chord_parser.add_argument(
+        "--dpi",
+        type=float,
+        default=300,
+        help="Resolution (dots per inch) for the saved static plot "
+        "(default: 300, suitable for publication figures).",
+    )
+
     return parser
 
 
@@ -223,6 +281,23 @@ def _run_edges(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_chord(args: argparse.Namespace) -> int:
+    plot_chord(
+        args.input,
+        args.node_file,
+        community_file=args.community_file,
+        top_edges=args.top_edges,
+        title=args.title,
+        output_file=args.output,
+        label_fontsize=args.label_fontsize,
+        dpi=args.dpi,
+    )
+
+    if args.output:
+        print(f"Saved chord plot to {args.output}")
+    return 0
+
+
 def _handle_interactive_output(display, output: Optional[str]) -> None:
     if output:
         out_path = Path(output)
@@ -246,6 +321,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return _run_rois(args)
         if args.command == "edges":
             return _run_edges(args)
+        if args.command == "chord":
+            return _run_chord(args)
         parser.error(f"Unknown command: {args.command}")
         return 2
     except (ValueError, IndexError, FileNotFoundError, RuntimeError) as exc:
