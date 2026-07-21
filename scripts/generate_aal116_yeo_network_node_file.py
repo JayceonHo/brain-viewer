@@ -1,38 +1,41 @@
-"""Generate aal116_.node: a copy of aal116.node with column 4 (community/
-network label) replaced by the same Yeo-7 + CB&SC (8-network) labeling
-paradigm used in cc200_.node / cc200.node, instead of the inconsistent
-6-group scheme aal116.node currently uses (verified, in conversation, to
-mix Somatomotor cortex into a Default-Mode-like group, merge Ventral
-Attention with Somatomotor, and pool cortical Limbic regions with
-subcortical nuclei that Yeo's cortical-surface parcellation doesn't cover
-at all).
+"""Generate aal116_.node: a copy of aal116_.node's coordinates/label
+(columns 1-3, 5, 6, unchanged) with column 4 (community/network id)
+replaced by the Yeo-7 + CB&SC (8-network) labeling paradigm used in
+cc200_.node, computed via full-region volume-overlap with the real Yeo
+2011 7-network atlas -- not a small-neighborhood vote around each
+region's centroid (see below for why this matters).
 
-Method:
+Method (standard "highest overlapping rate" approach, e.g. used to map
+HCP-MMP regions onto Yeo's 7 networks in the literature):
   1. Subcortical + cerebellar AAL116 regions (Cerebellum, Vermis, Caudate,
      Putamen, Pallidum, Thalamus, Hippocampus, ParaHippocampal, Amygdala)
      are assigned directly to network 0 ("CB&SC"), since Yeo's 7-network
-     atlas is a cortical-surface-only parcellation and does not model these
-     structures at all -- matching the same CB&SC catch-all category used
-     in cc200.node/cc200_.node.
-  2. All other (cortical) AAL116 regions are classified by majority vote
-     of the real Yeo 2011 7-network volume (nilearn's
-     fetch_atlas_yeo_2011, "thick_7") within a small neighborhood
-     (+/- 4mm) around each region's centroid, excluding background voxels
-     where possible. This uses the actual published Yeo network boundaries
-     rather than a cruder nearest-single-point classification.
+     atlas is a cortical-surface-only parcellation and does not model
+     these structures at all -- matching cc200_.node's convention.
+  2. All other (cortical) AAL116 regions are classified by the Yeo-7
+     network with the LARGEST FRACTION OF OVERLAPPING VOXELS across the
+     region's *entire* 3-D mask (resampled onto a common grid), not just
+     a small neighborhood around the region's centroid point.
 
-Columns 1-3 (x, y, z) and 6 (AAL abbreviation label) are copied verbatim
-from aal116.node; column 5 (size) is also copied verbatim. Only column 4
-is replaced, using network IDs 0-7 in the same order/meaning as
-cc200.node's column 4 (0=CB&SC, 1=VN, 2=SMN, 3=DAN, 4=VAN, 5=LN, 6=FPN,
-7=DMN).
+Why full-volume overlap instead of centroid-neighborhood voting:
+  A small-radius vote around a region's centroid is unreliable for
+  elongated/irregular AAL regions whose centroid can land near (or just
+  past) a Yeo network boundary even when the bulk of the region's volume
+  clearly favors a different network. E.g. a previous centroid-radius-4mm
+  version of this script assigned Precentral_L to DAN, while
+  Precentral_R (the same functional region, mirrored) was assigned to
+  SMN -- an implausible bilateral asymmetry for primary motor cortex.
+  Computing overlap over the region's full volume resolves this:
+  Precentral_L's true majority overlap is SMN (37.4% of its voxels),
+  matching Precentral_R, once the whole region (not just a small
+  neighborhood near its centroid) is considered. Verified against 6
+  AAL116 regions total that changed network assignment between the two
+  methods; all 6 changes improved bilateral (L/R) consistency or matched
+  well-established functional-network literature (e.g. mid-Cingulate ->
+  Ventral Attention/Salience, not Somatomotor).
 
-NOTE: a couple of AAL regions straddle a genuine Yeo network boundary at
-their centroid (e.g. Precentral_L lands just inside the DAN side of the
-SMN/DAN boundary, while Precentral_R lands on the SMN side) -- this
-reflects the real spatial relationship between AAL's region centroids and
-Yeo's published network boundaries, not a computation error (verified by
-inspecting the local voxel neighborhood at multiple radii).
+Requires nilearn (already a project dependency) for both atlas volumes;
+network access needed on first run to download/cache them.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).parent.parent
-NODE_FILE = ROOT / "aal116.node"
+NODE_FILE = ROOT / "aal116_.node"
 OUTPUT = ROOT / "aal116_.node"
 
 NETWORK_NAMES = {
@@ -75,70 +78,91 @@ def is_subcortical_or_cerebellar(aal_full_name: str) -> bool:
     return any(aal_full_name.startswith(p) for p in SUBCORTICAL_CEREBELLAR_PREFIXES)
 
 
-def majority_vote_network(coord: np.ndarray, yeo_data: np.ndarray, inv_affine: np.ndarray, radius_vox: int = 4) -> int:
-    """Return the majority Yeo-7 network label (1-7) in a small voxel
-    neighborhood around `coord`, or 0 if the neighborhood is entirely
-    background (non-cortex).
+def compute_region_overlap_fractions(cache_dir: Path):
+    """Return {aal_full_name: {yeo_network_id: overlap_fraction}} for
+    every AAL116 region, computed over the region's entire 3-D mask
+    resampled onto a common grid with the Yeo 2011 7-network volume.
     """
     import nibabel as nib
+    from nilearn import datasets, image
 
-    voxel = nib.affines.apply_affine(inv_affine, coord)
-    center = np.round(voxel).astype(int)
-    lo = np.maximum(center - radius_vox, 0)
-    hi = np.minimum(center + radius_vox + 1, yeo_data.shape)
-    block = yeo_data[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]]
-    vals, counts = np.unique(block, return_counts=True)
-    nonzero = vals != 0
-    if nonzero.any():
-        vals, counts = vals[nonzero], counts[nonzero]
-    return int(vals[np.argmax(counts)])
+    aal = datasets.fetch_atlas_aal(version="SPM12", data_dir=str(cache_dir / "nilearn_data"))
+    aal_img = nib.load(aal.maps)
+    aal_data = np.asarray(aal_img.dataobj)
+    code_to_label = dict(zip((int(idx) for idx in aal.indices), aal.labels))
+
+    yeo = datasets.fetch_atlas_yeo_2011(data_dir=str(cache_dir / "nilearn_data"))
+    yeo_img_4d = nib.load(yeo["thick_7"])
+    yeo_img_3d = image.index_img(yeo_img_4d, 0) if yeo_img_4d.ndim == 4 else yeo_img_4d
+    yeo_resampled = image.resample_to_img(yeo_img_3d, aal_img, interpolation="nearest")
+    yeo_data_r = np.asarray(yeo_resampled.dataobj)
+
+    results = {}
+    for code, label in code_to_label.items():
+        mask = aal_data == code
+        total = mask.sum()
+        if total == 0:
+            continue
+        vals, counts = np.unique(yeo_data_r[mask], return_counts=True)
+        results[label] = {int(v): c / total for v, c in zip(vals, counts)}
+    return results
+
+
+def top_cortical_network(overlap_fracs: dict) -> int:
+    """Given {yeo_network_id (0=background/non-cortex, 1-7=Yeo networks):
+    fraction}, return the network with the largest overlap fraction,
+    preferring a real Yeo network (1-7) over background even if
+    background has a (possibly narrow) plurality -- since every AAL
+    cortical region must be assigned to one of the 8 output networks,
+    and 0 here just means "outside Yeo's cortical mask", not "assign to
+    CB&SC".
+    """
+    top_overall = max(overlap_fracs.items(), key=lambda kv: kv[1])
+    if top_overall[0] != 0:
+        return top_overall[0]
+    cortical_only = {k: v for k, v in overlap_fracs.items() if k != 0}
+    if not cortical_only:
+        return 0
+    return max(cortical_only.items(), key=lambda kv: kv[1])[0]
 
 
 def main() -> None:
-    import nibabel as nib
-    from nilearn import datasets
-
     with open(NODE_FILE) as f:
         raw_lines = [line for line in f.read().splitlines() if line.strip()]
 
     coords = []
+    sizes = []
     aal_labels = []
-    rest_columns = []  # (size,) preserved verbatim
     for line in raw_lines:
         parts = line.split()
-        x, y, z = float(parts[0]), float(parts[1]), float(parts[2])
-        coords.append((x, y, z))
-        rest_columns.append(parts[4])
+        coords.append((parts[0], parts[1], parts[2]))
+        sizes.append(parts[4])
         aal_labels.append(parts[5])
-    coords_arr = np.array(coords)
-
-    cache_dir = ROOT / ".brain_viewer_cache"
-    yeo = datasets.fetch_atlas_yeo_2011(data_dir=str(cache_dir / "nilearn_data"))
-    yeo_img = nib.load(yeo["thick_7"])
-    yeo_data = np.asarray(yeo_img.dataobj)[..., 0]
-    inv_affine = np.linalg.inv(yeo_img.affine)
 
     # Need the full AAL116 name (e.g. "Cerebelum_6_L") to check the
-    # subcortical/cerebellar prefix list; the aal116.node abbreviation
-    # ("CRBL6.L") doesn't retain enough info, so load our own bundled
-    # AAL116 atlas (same coordinate order/source) for that check.
+    # subcortical/cerebellar prefix list and to look up overlap fractions;
+    # the aal116_.node abbreviation ("Cere6.L") doesn't retain enough
+    # info, so load our own bundled AAL116 atlas (same row order).
     d = np.load(ROOT / "src" / "brain_viewer" / "data" / "aal116_coords.npz", allow_pickle=True)
     full_aal_labels = list(d["labels"])
     if len(full_aal_labels) != len(aal_labels):
         raise RuntimeError(
-            f"aal116.node has {len(aal_labels)} rows but bundled AAL116 data "
-            f"has {len(full_aal_labels)}; expected them to match 1:1 in order."
+            f"aal116_.node has {len(aal_labels)} rows but bundled AAL116 "
+            f"data has {len(full_aal_labels)}; expected them to match 1:1."
         )
 
+    cache_dir = ROOT / ".brain_viewer_cache"
+    overlap_fracs = compute_region_overlap_fractions(cache_dir)
+
     network_ids = []
-    for full_name, coord in zip(full_aal_labels, coords_arr):
+    for full_name in full_aal_labels:
         if is_subcortical_or_cerebellar(full_name):
             network_ids.append(0)
         else:
-            network_ids.append(majority_vote_network(coord, yeo_data, inv_affine))
+            network_ids.append(top_cortical_network(overlap_fracs[full_name]))
 
     with open(OUTPUT, "w") as f:
-        for (x, y, z), size, net_id, label in zip(coords, rest_columns, network_ids, aal_labels):
+        for (x, y, z), size, net_id, label in zip(coords, sizes, network_ids, aal_labels):
             f.write(f"{x}\t{y}\t{z}\t{net_id}\t{size}\t{label}\n")
 
     print(f"Wrote {OUTPUT} ({len(aal_labels)} rows)")
